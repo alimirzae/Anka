@@ -19,6 +19,8 @@ class BookApprovalSqliteRuntime(unittest.TestCase):
         self.db = sqlite3.connect(":memory:")
         self.db.executescript("""
             CREATE TABLE anka_users(id TEXT PRIMARY KEY, role TEXT, disabled INTEGER);
+            CREATE TABLE anka_publisher_requests(user_id TEXT PRIMARY KEY, statement TEXT NOT NULL, state TEXT NOT NULL, requested_utc TEXT NOT NULL, reviewed_utc TEXT);
+            INSERT INTO anka_publisher_requests VALUES ('publisher','Publication rights','approved','now','now'),('inactive_publisher','Publication rights','approved','now','now');
             CREATE TABLE books(id TEXT PRIMARY KEY);
             CREATE TABLE anka_book_moderation(
                 book_id TEXT PRIMARY KEY, uploader_id TEXT, rights_statement TEXT,
@@ -81,6 +83,15 @@ class BookApprovalSqliteRuntime(unittest.TestCase):
         self.db.execute("UPDATE anka_users SET role='Reader' WHERE id='publisher'")
         self.assertEqual(self.review("valid", "admin", "approved"), 0)
         self.assertEqual(self.review("valid", "admin", "rejected"), 1)
+
+    def test_publisher_request_revocation_blocks_approval(self):
+        for state in ('pending', 'rejected'):
+            with self.subTest(state=state):
+                self.db.execute("UPDATE anka_publisher_requests SET state=? WHERE user_id='publisher'", (state,))
+                self.assertEqual(self.review('valid', 'admin', 'approved'), 0)
+        self.db.execute("DELETE FROM anka_publisher_requests WHERE user_id='publisher'")
+        self.assertEqual(self.review('valid', 'admin', 'approved'), 0)
+        self.assertEqual(self.review('valid', 'admin', 'rejected'), 1)
 
     def test_missing_evidence_blocks_approval(self):
         self.db.execute("DELETE FROM anka_book_rights_evidence WHERE book_id='valid'")
