@@ -27,11 +27,15 @@ class BookAccessModerationTests(unittest.TestCase):
         self.db = sqlite3.connect(":memory:")
         self.db.executescript("""
             CREATE TABLE books(id TEXT PRIMARY KEY);
-            CREATE TABLE anka_book_moderation(book_id TEXT PRIMARY KEY, state TEXT NOT NULL);
+            CREATE TABLE anka_users(id TEXT PRIMARY KEY, role TEXT NOT NULL, disabled INTEGER NOT NULL);
+            CREATE TABLE anka_publisher_requests(user_id TEXT PRIMARY KEY, state TEXT NOT NULL);
+            CREATE TABLE anka_book_moderation(book_id TEXT PRIMARY KEY, state TEXT NOT NULL, uploader_id TEXT NOT NULL);
+            INSERT INTO anka_users VALUES ('publisher','Publisher',0);
+            INSERT INTO anka_publisher_requests VALUES ('publisher','approved');
             CREATE TABLE anka_book_access(book_id TEXT PRIMARY KEY, access_mode TEXT, updated_utc TEXT);
             INSERT INTO books(id) VALUES ('approved'),('pending'),('rejected'),('legacy');
-            INSERT INTO anka_book_moderation(book_id,state)
-              VALUES ('approved','approved'),('pending','pending'),('rejected','rejected');
+            INSERT INTO anka_book_moderation(book_id,state,uploader_id)
+              VALUES ('approved','approved','publisher'),('pending','pending','publisher'),('rejected','rejected','publisher');
         """)
         self.sql = access_sql()
 
@@ -78,6 +82,17 @@ class BookAccessModerationTests(unittest.TestCase):
         )
         self.assertEqual(1, self.set_mode("approved", "free"))
         self.assertEqual("free", self.mode("approved"))
+
+    def test_revoked_publisher_blocks_access_mode_changes(self):
+        self.assertEqual(1, self.set_mode("approved", "manual"))
+        self.db.execute("UPDATE anka_publisher_requests SET state='rejected'")
+        self.assertEqual(0, self.set_mode("approved", "free"))
+        self.assertEqual("manual", self.mode("approved"))
+
+    def test_disabled_publisher_blocks_access_mode_changes(self):
+        self.db.execute("UPDATE anka_users SET disabled=1")
+        self.assertEqual(0, self.set_mode("approved", "manual"))
+        self.assertIsNone(self.mode("approved"))
 
     def test_missing_book_cannot_create_access(self):
         self.assertEqual(0, self.set_mode("missing", "manual"))
