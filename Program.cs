@@ -312,8 +312,11 @@ app.MapPost("/api/admin/submissions/{id:guid}/review",async(Guid id,HttpContext 
     if(reviewer is null||!await accounts.IsCurrentRoleAsync(reviewer,"Admin"))return Results.Forbid();
     return await accounts.ReviewBookAsync(id.ToString(),reviewer,review.Approve)?Results.Ok(new{ok=true}):Results.NotFound();
 }).RequireAuthorization(policy=>policy.RequireRole("Admin")).RequireRateLimiting("account");
-app.MapGet("/api/books/{id:guid}/editions",async(Guid id,AnkaAccountService accounts)=>
-    Results.Ok(await accounts.OtherEditionsAsync(id.ToString())));
+app.MapGet("/api/books/{id:guid}/editions",async(Guid id,HttpContext context,AnkaAccountService accounts)=>{
+    // Edition visibility is revocable, just like the public catalog.
+    context.Response.Headers["Cache-Control"]="no-store";
+    return Results.Ok(await accounts.OtherEditionsAsync(id.ToString()));
+});
 app.MapPost("/api/admin/editions/{id:guid}/link",async(Guid id,HttpContext context,AnkaAccountService accounts,AnkaEditionLink request)=>{
     if(!SameOrigin(context.Request))return Results.StatusCode(403);
     var reviewer=context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
