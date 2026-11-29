@@ -377,7 +377,7 @@ app.MapGet("/api/books", async () =>
         SELECT b.id,b.title,b.author,b.language,b.original_script,b.bytes,COALESCE(w.category,'General')
         FROM books b LEFT JOIN anka_editions e ON e.book_id=b.id
         LEFT JOIN anka_works w ON w.id=e.work_id
-        WHERE NOT EXISTS (SELECT 1 FROM anka_book_moderation m WHERE m.book_id=b.id AND m.state IS NOT 'approved')
+        WHERE NOT EXISTS (SELECT 1 FROM anka_book_moderation m WHERE m.book_id=b.id AND (m.state IS NOT 'approved' OR NOT EXISTS(SELECT 1 FROM anka_users publisher_account WHERE publisher_account.id=m.uploader_id AND publisher_account.disabled=0 AND (publisher_account.role='Admin' OR (publisher_account.role='Publisher' AND EXISTS(SELECT 1 FROM anka_publisher_requests publisher_request WHERE publisher_request.user_id=publisher_account.id AND publisher_request.state='approved'))))))
         ORDER BY b.created_utc DESC
         """, db);
     await using var r = await cmd.ExecuteReaderAsync();
