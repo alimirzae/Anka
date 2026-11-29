@@ -509,9 +509,9 @@ public sealed class AnkaAccountService(IWebHostEnvironment env)
           JOIN books b ON b.id=e.book_id
           WHERE current.book_id=@id AND
             NOT EXISTS(SELECT 1 FROM anka_book_moderation source_m
-              WHERE source_m.book_id=current.book_id AND source_m.state IS NOT 'approved') AND
+              WHERE source_m.book_id=current.book_id AND (source_m.state IS NOT 'approved' OR NOT EXISTS(SELECT 1 FROM anka_users publisher_account WHERE publisher_account.id=source_m.uploader_id AND publisher_account.disabled=0 AND (publisher_account.role='Admin' OR (publisher_account.role='Publisher' AND EXISTS(SELECT 1 FROM anka_publisher_requests publisher_request WHERE publisher_request.user_id=publisher_account.id AND publisher_request.state='approved')))))) AND
             NOT EXISTS(SELECT 1 FROM anka_book_moderation m
-              WHERE m.book_id=b.id AND m.state IS NOT 'approved')
+              WHERE m.book_id=b.id AND (m.state IS NOT 'approved' OR NOT EXISTS(SELECT 1 FROM anka_users publisher_account WHERE publisher_account.id=m.uploader_id AND publisher_account.disabled=0 AND (publisher_account.role='Admin' OR (publisher_account.role='Publisher' AND EXISTS(SELECT 1 FROM anka_publisher_requests publisher_request WHERE publisher_request.user_id=publisher_account.id AND publisher_request.state='approved'))))))
           ORDER BY CASE e.language WHEN 'az-Arab' THEN 0 WHEN 'tr' THEN 1 WHEN 'az-Latn' THEN 2 ELSE 3 END
           """;
         cmd.Parameters.AddWithValue("@id",bookId);
@@ -530,13 +530,13 @@ public sealed class AnkaAccountService(IWebHostEnvironment env)
           WHERE book_id=@book
             AND EXISTS(SELECT 1 FROM books source WHERE source.id=@book
               AND NOT EXISTS(SELECT 1 FROM anka_book_moderation m
-                WHERE m.book_id=source.id AND m.state IS NOT 'approved'))
+                WHERE m.book_id=source.id AND (m.state IS NOT 'approved' OR NOT EXISTS(SELECT 1 FROM anka_users publisher_account WHERE publisher_account.id=m.uploader_id AND publisher_account.disabled=0 AND (publisher_account.role='Admin' OR (publisher_account.role='Publisher' AND EXISTS(SELECT 1 FROM anka_publisher_requests publisher_request WHERE publisher_request.user_id=publisher_account.id AND publisher_request.state='approved')))))))
             AND EXISTS(SELECT 1 FROM anka_works w WHERE w.id=@work)
             AND EXISTS(SELECT 1 FROM anka_editions target
               JOIN books target_book ON target_book.id=target.book_id
               WHERE target.work_id=@work
                 AND NOT EXISTS(SELECT 1 FROM anka_book_moderation m
-                  WHERE m.book_id=target.book_id AND m.state IS NOT 'approved'))
+                  WHERE m.book_id=target.book_id AND (m.state IS NOT 'approved' OR NOT EXISTS(SELECT 1 FROM anka_users publisher_account WHERE publisher_account.id=m.uploader_id AND publisher_account.disabled=0 AND (publisher_account.role='Admin' OR (publisher_account.role='Publisher' AND EXISTS(SELECT 1 FROM anka_publisher_requests publisher_request WHERE publisher_request.user_id=publisher_account.id AND publisher_request.state='approved')))))))
           """;
         cmd.Parameters.AddWithValue("@book",bookId);cmd.Parameters.AddWithValue("@work",targetWorkId);
         return await cmd.ExecuteNonQueryAsync()==1;
@@ -550,11 +550,11 @@ public sealed class AnkaAccountService(IWebHostEnvironment env)
           INSERT INTO anka_book_access(book_id,access_mode,updated_utc)
           SELECT id,@mode,strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM books
           WHERE id=@id AND NOT EXISTS(
-            SELECT 1 FROM anka_book_moderation m WHERE m.book_id=books.id AND m.state IS NOT 'approved')
+            SELECT 1 FROM anka_book_moderation m WHERE m.book_id=books.id AND (m.state IS NOT 'approved' OR NOT EXISTS(SELECT 1 FROM anka_users publisher_account WHERE publisher_account.id=m.uploader_id AND publisher_account.disabled=0 AND (publisher_account.role='Admin' OR (publisher_account.role='Publisher' AND EXISTS(SELECT 1 FROM anka_publisher_requests publisher_request WHERE publisher_request.user_id=publisher_account.id AND publisher_request.state='approved'))))))
           ON CONFLICT(book_id) DO UPDATE SET access_mode=excluded.access_mode,updated_utc=excluded.updated_utc
           WHERE EXISTS(SELECT 1 FROM books b WHERE b.id=excluded.book_id
             AND NOT EXISTS(SELECT 1 FROM anka_book_moderation m
-              WHERE m.book_id=b.id AND m.state IS NOT 'approved'))
+              WHERE m.book_id=b.id AND (m.state IS NOT 'approved' OR NOT EXISTS(SELECT 1 FROM anka_users publisher_account WHERE publisher_account.id=m.uploader_id AND publisher_account.disabled=0 AND (publisher_account.role='Admin' OR (publisher_account.role='Publisher' AND EXISTS(SELECT 1 FROM anka_publisher_requests publisher_request WHERE publisher_request.user_id=publisher_account.id AND publisher_request.state='approved')))))))
           """;
         cmd.Parameters.AddWithValue("@id",bookId);
         cmd.Parameters.AddWithValue("@mode",manual?"manual":"free");
@@ -576,7 +576,7 @@ public sealed class AnkaAccountService(IWebHostEnvironment env)
             AND EXISTS(SELECT 1 FROM anka_users reviewer
                        WHERE reviewer.id=@admin AND reviewer.role='Admin' AND reviewer.disabled=0)
             AND NOT EXISTS(SELECT 1 FROM anka_book_moderation m
-                           WHERE m.book_id=b.id AND m.state IS NOT 'approved')
+                           WHERE m.book_id=b.id AND (m.state IS NOT 'approved' OR NOT EXISTS(SELECT 1 FROM anka_users publisher_account WHERE publisher_account.id=m.uploader_id AND publisher_account.disabled=0 AND (publisher_account.role='Admin' OR (publisher_account.role='Publisher' AND EXISTS(SELECT 1 FROM anka_publisher_requests publisher_request WHERE publisher_request.user_id=publisher_account.id AND publisher_request.state='approved'))))))
           """;
         cmd.Parameters.AddWithValue("@email",email);
         cmd.Parameters.AddWithValue("@book",bookId);
@@ -594,7 +594,7 @@ public sealed class AnkaAccountService(IWebHostEnvironment env)
              SELECT 1 FROM books b
              WHERE b.id=@book
                AND NOT EXISTS(SELECT 1 FROM anka_book_moderation m
-                 WHERE m.book_id=b.id AND m.state IS NOT 'approved')
+                 WHERE m.book_id=b.id AND (m.state IS NOT 'approved' OR NOT EXISTS(SELECT 1 FROM anka_users publisher_account WHERE publisher_account.id=m.uploader_id AND publisher_account.disabled=0 AND (publisher_account.role='Admin' OR (publisher_account.role='Publisher' AND EXISTS(SELECT 1 FROM anka_publisher_requests publisher_request WHERE publisher_request.user_id=publisher_account.id AND publisher_request.state='approved'))))))
                -- A moderated title must have an explicit policy even when an
                -- entitlement or admin role exists. Legacy unmoderated EPUBs remain readable.
                AND (NOT EXISTS(SELECT 1 FROM anka_book_moderation m
@@ -641,7 +641,7 @@ public sealed class AnkaAccountService(IWebHostEnvironment env)
           JOIN books b ON b.id=s.book_id
           WHERE s.user_id=@user
             AND NOT EXISTS(SELECT 1 FROM anka_book_moderation m
-                           WHERE m.book_id=b.id AND m.state IS NOT 'approved')
+                           WHERE m.book_id=b.id AND (m.state IS NOT 'approved' OR NOT EXISTS(SELECT 1 FROM anka_users publisher_account WHERE publisher_account.id=m.uploader_id AND publisher_account.disabled=0 AND (publisher_account.role='Admin' OR (publisher_account.role='Publisher' AND EXISTS(SELECT 1 FROM anka_publisher_requests publisher_request WHERE publisher_request.user_id=publisher_account.id AND publisher_request.state='approved'))))))
             AND (NOT EXISTS(SELECT 1 FROM anka_book_moderation m WHERE m.book_id=b.id)
                  OR EXISTS(SELECT 1 FROM anka_book_access a
                            WHERE a.book_id=b.id AND a.access_mode IN ('free','manual')))
@@ -674,7 +674,7 @@ public sealed class AnkaAccountService(IWebHostEnvironment env)
           FROM anka_users u CROSS JOIN books b
           WHERE u.id=@u AND u.disabled=0 AND b.id=@b
             AND NOT EXISTS(SELECT 1 FROM anka_book_moderation m
-                           WHERE m.book_id=b.id AND m.state IS NOT 'approved')
+                           WHERE m.book_id=b.id AND (m.state IS NOT 'approved' OR NOT EXISTS(SELECT 1 FROM anka_users publisher_account WHERE publisher_account.id=m.uploader_id AND publisher_account.disabled=0 AND (publisher_account.role='Admin' OR (publisher_account.role='Publisher' AND EXISTS(SELECT 1 FROM anka_publisher_requests publisher_request WHERE publisher_request.user_id=publisher_account.id AND publisher_request.state='approved'))))))
             AND (NOT EXISTS(SELECT 1 FROM anka_book_moderation m WHERE m.book_id=b.id)
                  OR EXISTS(SELECT 1 FROM anka_book_access a
                            WHERE a.book_id=b.id AND a.access_mode IN ('free','manual')))
