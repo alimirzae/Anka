@@ -15,6 +15,8 @@ class ModerationAuditTests(unittest.TestCase):
           CREATE TABLE books(id TEXT PRIMARY KEY);
           INSERT INTO books(id) VALUES ('book');
           CREATE TABLE anka_users(id TEXT PRIMARY KEY,role TEXT,disabled INTEGER);
+          CREATE TABLE anka_publisher_requests(user_id TEXT PRIMARY KEY,state TEXT);
+          INSERT INTO anka_publisher_requests VALUES('publisher','approved');
           CREATE TABLE anka_book_moderation(book_id TEXT PRIMARY KEY,uploader_id TEXT,
             rights_statement TEXT,state TEXT,reviewed_by TEXT,reviewed_utc TEXT);
           CREATE TABLE anka_book_rights_evidence(id TEXT PRIMARY KEY,book_id TEXT,uploader_id TEXT,pdf_bytes BLOB,created_utc TEXT);
@@ -53,6 +55,21 @@ class ModerationAuditTests(unittest.TestCase):
         self.assertEqual(self.attempt("admin", "approved"), (0, ("pending", None, None)))
         self.db.execute("INSERT INTO anka_book_rights_evidence VALUES(?,?,?,?,?)",
                         ("foreign", "book", "reader", b"%PDF-test", "now"))
+        self.assertEqual(self.attempt("admin", "approved"), (0, ("pending", None, None)))
+
+    def test_invalid_publisher_license_cannot_stamp_approval(self):
+        for state in ("pending", "rejected"):
+            with self.subTest(state=state):
+                self.db.execute("UPDATE anka_publisher_requests SET state=? WHERE user_id='publisher'", (state,))
+                self.assertEqual(self.attempt("admin", "approved"), (0, ("pending", None, None)))
+        self.db.execute("DELETE FROM anka_publisher_requests WHERE user_id='publisher'")
+        self.assertEqual(self.attempt("admin", "approved"), (0, ("pending", None, None)))
+        changed, record = self.attempt("admin", "rejected")
+        self.assertEqual(changed, 1)
+        self.assertEqual(record[:2], ("rejected", "admin"))
+
+    def test_disabled_publisher_cannot_stamp_approval(self):
+        self.db.execute("UPDATE anka_users SET disabled=1 WHERE id='publisher'")
         self.assertEqual(self.attempt("admin", "approved"), (0, ("pending", None, None)))
 
     def test_disabled_admin_cannot_stamp_audit(self):
