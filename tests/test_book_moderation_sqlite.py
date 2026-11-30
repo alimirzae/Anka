@@ -22,6 +22,8 @@ class BookModerationSqlTests(unittest.TestCase):
         self.db.executescript("""
             CREATE TABLE books(id TEXT PRIMARY KEY);
             CREATE TABLE anka_users(id TEXT PRIMARY KEY, role TEXT, disabled INTEGER);
+            CREATE TABLE anka_publisher_requests(user_id TEXT PRIMARY KEY, statement TEXT NOT NULL, state TEXT NOT NULL, requested_utc TEXT NOT NULL, reviewed_utc TEXT);
+            INSERT INTO anka_publisher_requests VALUES('uploader','Publication rights','approved','now','now');
             CREATE TABLE anka_book_moderation(
                 book_id TEXT PRIMARY KEY, uploader_id TEXT, rights_statement TEXT,
                 state TEXT, reviewed_by TEXT, created_utc TEXT, reviewed_utc TEXT
@@ -103,6 +105,17 @@ class BookModerationSqlTests(unittest.TestCase):
     def test_disabled_uploader_cannot_be_approved(self):
         self.db.execute("UPDATE anka_users SET disabled=1 WHERE id='uploader'")
         self.assertEqual(self.review(), 0)
+
+    def test_revoked_publisher_request_blocks_approval_and_audit(self):
+        for state in ("pending", "rejected"):
+            with self.subTest(state=state):
+                self.db.execute("UPDATE anka_publisher_requests SET state=? WHERE user_id='uploader'", (state,))
+                self.assertEqual(self.review(), 0)
+        self.db.execute("DELETE FROM anka_publisher_requests WHERE user_id='uploader'")
+        self.assertEqual(self.review(), 0)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM anka_book_review_history").fetchone()[0], 0)
+        self.assertEqual(self.review("rejected"), 1)
+        self.assertEqual(self.db.execute("SELECT new_state FROM anka_book_review_history").fetchall(), [("rejected",)])
 
     def test_insufficient_rights_cannot_be_approved(self):
         self.db.execute("UPDATE anka_book_moderation SET rights_statement='no' ")
