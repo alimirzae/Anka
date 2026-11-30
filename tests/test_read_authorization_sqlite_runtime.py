@@ -26,19 +26,21 @@ class ReadAuthorizationRuntimeTests(unittest.TestCase):
         self.db = sqlite3.connect(":memory:")
         self.db.executescript("""
             CREATE TABLE books(id TEXT PRIMARY KEY);
-            CREATE TABLE anka_book_moderation(book_id TEXT PRIMARY KEY, state TEXT);
+            CREATE TABLE anka_book_moderation(book_id TEXT PRIMARY KEY, state TEXT, uploader_id TEXT);
+            CREATE TABLE anka_publisher_requests(user_id TEXT PRIMARY KEY, state TEXT);
             CREATE TABLE anka_book_access(book_id TEXT PRIMARY KEY, access_mode TEXT);
             CREATE TABLE anka_users(id TEXT PRIMARY KEY, role TEXT, disabled INTEGER);
             CREATE TABLE anka_manual_entitlements(user_id TEXT, book_id TEXT);
             INSERT INTO books(id) VALUES ('free'),('manual'),('pending'),('rejected'),('legacy');
             INSERT INTO anka_book_access(book_id,access_mode) VALUES
                 ('manual','manual'),('pending','manual'),('rejected','free');
-            INSERT INTO anka_book_moderation(book_id,state) VALUES
-                ('manual','approved'),('pending','pending'),('rejected','rejected');
+            INSERT INTO anka_book_moderation(book_id,state,uploader_id) VALUES
+                ('manual','approved','publisher'),('pending','pending','publisher'),('rejected','rejected','publisher');
             INSERT INTO anka_users(id,role,disabled) VALUES
                 ('reader','Reader',0),('other','Reader',0),
                 ('disabled','Reader',1),('admin','Admin',0),
-                ('disabled_admin','Admin',1);
+                ('disabled_admin','Admin',1),('publisher','Publisher',0);
+            INSERT INTO anka_publisher_requests VALUES ('publisher','approved');
             INSERT INTO anka_manual_entitlements(user_id,book_id) VALUES
                 ('reader','manual'),('disabled','manual');
         """)
@@ -149,6 +151,17 @@ class ReadAuthorizationRuntimeTests(unittest.TestCase):
             "UPDATE anka_book_access SET access_mode='free' WHERE book_id='manual'"
         )
         self.assertTrue(self.can_read(None, "manual"))
+
+    def test_revoked_publisher_blocks_entitled_reader_and_admin(self):
+        self.assertTrue(self.can_read("reader", "manual"))
+        self.db.execute("UPDATE anka_publisher_requests SET state='rejected' WHERE user_id='publisher'")
+        for user in ("reader", "admin", None):
+            self.assertFalse(self.can_read(user, "manual"))
+
+    def test_disabled_publisher_blocks_entitled_reader(self):
+        self.assertTrue(self.can_read("reader", "manual"))
+        self.db.execute("UPDATE anka_users SET disabled=1 WHERE id='publisher'")
+        self.assertFalse(self.can_read("reader", "manual"))
 
     def test_missing_book_is_never_readable(self):
         self.assertFalse(self.can_read("admin", "nonexistent"))
