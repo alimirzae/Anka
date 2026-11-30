@@ -31,6 +31,8 @@ class BookReviewAuthorizationTests(unittest.TestCase):
             INSERT INTO books(id) VALUES ('pending'),('approved'),('rejected'),('no_rights'),('no_uploader');
             CREATE TABLE anka_users(id TEXT PRIMARY KEY, role TEXT NOT NULL,
                                     disabled INTEGER NOT NULL DEFAULT 0);
+            CREATE TABLE anka_publisher_requests(user_id TEXT PRIMARY KEY, state TEXT NOT NULL);
+            INSERT INTO anka_publisher_requests VALUES ('publisher','approved');
             CREATE TABLE anka_book_moderation(
                 book_id TEXT PRIMARY KEY, state TEXT NOT NULL,
                 rights_statement TEXT, uploader_id TEXT,
@@ -110,6 +112,16 @@ class BookReviewAuthorizationTests(unittest.TestCase):
                 self.assertEqual(0, self.review("pending", "admin"))
                 self.assertEqual(("pending", None), self.state("pending"))
                 self.db.execute("UPDATE anka_users SET role='Publisher',disabled=0 WHERE id='publisher'")
+
+    def test_publisher_license_revocation_blocks_approval_but_allows_rejection(self):
+        for state in ("pending", "rejected"):
+            with self.subTest(state=state):
+                self.db.execute("UPDATE anka_publisher_requests SET state=? WHERE user_id='publisher'", (state,))
+                self.assertEqual(0, self.review("pending", "admin"))
+                self.assertEqual(("pending", None), self.state("pending"))
+        self.db.execute("DELETE FROM anka_publisher_requests WHERE user_id='publisher'")
+        self.assertEqual(0, self.review("pending", "admin"))
+        self.assertEqual(1, self.review("pending", "admin", "rejected"))
 
     def test_rights_statement_length_and_whitespace_boundaries(self):
         for statement, allowed in (("", False), ("   ", False),
