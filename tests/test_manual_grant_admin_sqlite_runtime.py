@@ -31,7 +31,8 @@ class ManualGrantAuthorizationTests(unittest.TestCase):
                 id TEXT PRIMARY KEY, email TEXT UNIQUE, role TEXT NOT NULL,
                 disabled INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE books(id TEXT PRIMARY KEY);
-            CREATE TABLE anka_book_moderation(book_id TEXT PRIMARY KEY, state TEXT NOT NULL);
+            CREATE TABLE anka_book_moderation(book_id TEXT PRIMARY KEY, state TEXT NOT NULL, uploader_id TEXT);
+            CREATE TABLE anka_publisher_requests(user_id TEXT PRIMARY KEY, state TEXT);
             CREATE TABLE anka_manual_entitlements(
                 user_id TEXT NOT NULL, book_id TEXT NOT NULL,
                 granted_by TEXT NOT NULL, reason TEXT, granted_utc TEXT,
@@ -43,8 +44,9 @@ class ManualGrantAuthorizationTests(unittest.TestCase):
                 ('disabled_reader','disabled-reader@example.test','Reader',1),
                 ('publisher','publisher@example.test','Publisher',0);
             INSERT INTO books(id) VALUES ('approved'),('pending'),('rejected'),('legacy');
-            INSERT INTO anka_book_moderation(book_id,state) VALUES
-                ('approved','approved'),('pending','pending'),('rejected','rejected');
+            INSERT INTO anka_publisher_requests VALUES ('publisher','approved');
+            INSERT INTO anka_book_moderation(book_id,state,uploader_id) VALUES
+                ('approved','approved','publisher'),('pending','pending','publisher'),('rejected','rejected','publisher');
         """)
         self.sql = grant_sql()
 
@@ -84,6 +86,22 @@ class ManualGrantAuthorizationTests(unittest.TestCase):
             with self.subTest(email=email):
                 self.assertEqual(0, self.grant(email=email))
                 self.assertEqual(0, self.count())
+
+    def test_publisher_license_revocation_blocks_grant(self):
+        for state in ("pending", "rejected"):
+            with self.subTest(state=state):
+                self.db.execute("UPDATE anka_publisher_requests SET state=? WHERE user_id='publisher'", (state,))
+                self.assertEqual(0, self.grant())
+                self.assertEqual(0, self.count())
+        self.db.execute("DELETE FROM anka_publisher_requests WHERE user_id='publisher'")
+        self.assertEqual(0, self.grant())
+        self.db.execute("INSERT INTO anka_publisher_requests VALUES ('publisher','approved')")
+        self.assertEqual(1, self.grant())
+
+    def test_disabled_publisher_blocks_grant(self):
+        self.db.execute("UPDATE anka_users SET disabled=1 WHERE id='publisher'")
+        self.assertEqual(0, self.grant())
+        self.assertEqual(0, self.count())
 
     def test_duplicate_grant_is_idempotent(self):
         self.assertEqual(1, self.grant())
