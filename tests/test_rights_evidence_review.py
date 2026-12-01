@@ -19,6 +19,8 @@ class RightsEvidenceReviewTests(unittest.TestCase):
             self.db.execute(
                 "INSERT INTO anka_users(id,email,display_name,password_hash,role,created_utc)"
                 " VALUES(?,?,?,?,?,?)", (uid, uid+"@example.invalid", uid, "unused", role, "2026-01-01"))
+        self.db.execute("INSERT INTO anka_publisher_requests(user_id,statement,state,requested_utc) VALUES (?,?,?,?)",
+                        ("owner", "licensed publisher", "approved", "2026-01-01"))
         self.db.execute(
             "INSERT INTO anka_book_moderation(book_id,uploader_id,rights_statement,state,created_utc)"
             " VALUES('book','owner','original licensed statement','pending','2026-01-01')")
@@ -61,6 +63,15 @@ class RightsEvidenceReviewTests(unittest.TestCase):
     def test_disabled_publisher(self):
         self.evidence()
         self.db.execute("UPDATE anka_users SET disabled=1 WHERE id='owner'")
+        self.review()
+
+    def test_revoked_publisher_with_valid_evidence(self):
+        self.evidence()
+        for state in ("pending", "rejected"):
+            with self.subTest(state=state):
+                self.db.execute("UPDATE anka_publisher_requests SET state=? WHERE user_id='owner'", (state,))
+                self.review()
+        self.db.execute("DELETE FROM anka_publisher_requests WHERE user_id='owner'")
         self.review()
 
     def test_non_admin(self):
