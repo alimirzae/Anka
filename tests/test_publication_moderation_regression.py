@@ -31,7 +31,10 @@ class PublicationModerationGuards(unittest.TestCase):
             "state='pending'",
             "length(trim(rights_statement)) BETWEEN 12 AND 2000",
             "uploader.disabled=0",
-            "uploader.role IN ('Publisher','Admin')",
+            "uploader.role='Admin' OR (uploader.role='Publisher' AND EXISTS",
+            "pr.user_id=uploader.id AND pr.state='approved'",
+            "e.uploader_id=anka_book_moderation.uploader_id",
+            "uploader_id<>@reviewer",
             "reviewer.role='Admin' AND reviewer.disabled=0",
             "reviewed_by=@reviewer",
         ):
@@ -43,6 +46,9 @@ class PublicationModerationGuards(unittest.TestCase):
         moderation = "m.book_id=b.id AND m.state IS NOT 'approved'"
         self.assertIn(moderation, body)
         self.assertLess(body.index(moderation), body.index("anka_manual_entitlements"))
+        self.assertIn("publisher_request.user_id=publisher_account.id AND publisher_request.state='approved'", body)
+        self.assertIn("publisher_account.disabled=0", body)
+        self.assertLess(body.index("publisher_request.state='approved'"), body.index("anka_manual_entitlements"))
         self.assertIn("entitled_user.disabled=0", body)
         self.assertIn("u.role='Admin' AND u.disabled=0", body)
 
