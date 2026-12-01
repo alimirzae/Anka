@@ -32,7 +32,12 @@ class EditionVisibilityRuntimeTests(unittest.TestCase):
                 language TEXT NOT NULL, content_status TEXT NOT NULL,
                 translator TEXT NOT NULL DEFAULT '',
                 publisher_name TEXT NOT NULL DEFAULT '');
-            CREATE TABLE anka_book_moderation(book_id TEXT PRIMARY KEY, state TEXT);
+            CREATE TABLE anka_users(id TEXT PRIMARY KEY, role TEXT, disabled INTEGER);
+            CREATE TABLE anka_publisher_requests(user_id TEXT, state TEXT);
+            CREATE TABLE anka_book_moderation(book_id TEXT PRIMARY KEY, state TEXT,
+                uploader_id TEXT NOT NULL DEFAULT 'publisher');
+            INSERT INTO anka_users VALUES ('publisher','Publisher',0),('second','Publisher',0);
+            INSERT INTO anka_publisher_requests VALUES ('publisher','approved'),('second','approved');
             INSERT INTO books VALUES
                 ('az','Az'),('tr','Tr'),('pending','Pending'),
                 ('rejected','Rejected'),('unrelated','Unrelated');
@@ -42,11 +47,12 @@ class EditionVisibilityRuntimeTests(unittest.TestCase):
                        ('pending','work','en','complete'),
                        ('rejected','work','fa','complete'),
                        ('unrelated','another','en','complete');
-            INSERT INTO anka_book_moderation VALUES
+            INSERT INTO anka_book_moderation(book_id,state) VALUES
                 ('az','approved'),('tr','approved'),
                 ('pending','pending'),('rejected','rejected'),
                 ('unrelated','approved');
         """)
+        self.db.execute("UPDATE anka_book_moderation SET uploader_id='second' WHERE book_id='tr'")
         self.sql = edition_sql()
 
     def tearDown(self):
@@ -82,6 +88,23 @@ class EditionVisibilityRuntimeTests(unittest.TestCase):
         )
         self.assertEqual([], self.visible("az"))
         self.assertEqual(["tr"], self.visible("tr"))
+
+    def test_publisher_license_revocation_hides_target_and_source(self):
+        for state in ("pending", "rejected", None):
+            with self.subTest(state=state):
+                self.db.execute("UPDATE anka_publisher_requests SET state=? WHERE user_id='second'", (state,))
+                self.assertEqual(["az"], self.visible("az"))
+                self.assertEqual([], self.visible("tr"))
+        self.db.execute("DELETE FROM anka_publisher_requests WHERE user_id='second'")
+        self.assertEqual(["az"], self.visible("az"))
+        self.assertEqual([], self.visible("tr"))
+        self.db.execute("INSERT INTO anka_publisher_requests VALUES ('second','approved')")
+        self.assertEqual(["az", "tr"], self.visible("az"))
+
+    def test_disabled_publisher_hides_target_and_source(self):
+        self.db.execute("UPDATE anka_users SET disabled=1 WHERE id='second'")
+        self.assertEqual(["az"], self.visible("az"))
+        self.assertEqual([], self.visible("tr"))
 
     def test_missing_source_cannot_enumerate_editions(self):
         self.assertEqual([], self.visible("missing"))
