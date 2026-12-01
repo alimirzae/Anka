@@ -43,11 +43,14 @@ class PublicationModerationGuards(unittest.TestCase):
 
     def test_read_entitlement_cannot_override_unapproved_moderation(self):
         body = method("CanReadAsync(", "ShelfAsync(")
-        moderation = "m.book_id=b.id AND m.state IS NOT 'approved'"
+        moderation = "m.book_id=b.id AND (m.state IS NOT 'approved' OR NOT EXISTS"
         self.assertIn(moderation, body)
         self.assertLess(body.index(moderation), body.index("anka_manual_entitlements"))
         self.assertIn("publisher_request.user_id=publisher_account.id AND publisher_request.state='approved'", body)
         self.assertIn("publisher_account.disabled=0", body)
+        self.assertIn("publisher_account.id=m.uploader_id", body)
+        self.assertIn("publisher_account.role='Publisher' AND EXISTS", body)
+        self.assertLess(body.index("publisher_account.id=m.uploader_id"), body.index("anka_manual_entitlements"))
         self.assertLess(body.index("publisher_request.state='approved'"), body.index("anka_manual_entitlements"))
         self.assertIn("entitled_user.disabled=0", body)
         self.assertIn("u.role='Admin' AND u.disabled=0", body)
